@@ -1,4 +1,5 @@
 # Multi-Purpose MCP Server
+[![smithery badge](https://smithery.ai/badge/@ciel240/class_study)](https://smithery.ai/server/@ciel240/class_study)
 
 다양한 기능을 제공하는 Model Context Protocol (MCP) 서버입니다. 시간 조회, 계산기, 인사말, 코드 리뷰, 이미지 생성 등의 기능을 포함하고 있습니다.
 
@@ -24,6 +25,14 @@ time-mcp-server/
 ```
 
 ## 🚀 시작하기
+
+### Installing via Smithery
+
+To install Multi-Purpose MCP Server automatically via [Smithery](https://smithery.ai/server/@ciel240/class_study):
+
+```bash
+npx -y @smithery/cli install @ciel240/class_study
+```
 
 ### 1. 의존성 설치
 

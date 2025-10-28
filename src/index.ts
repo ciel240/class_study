@@ -4,6 +4,12 @@ import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSche
 import { z } from 'zod'
 import { InferenceClient } from '@huggingface/inference'
 
+// Export configSchema for Smithery
+export const configSchema = z.object({
+    HF_TOKEN: z.string().describe('Hugging Face API Token for image generation')
+})
+
+
 // Greeting tool schema
 const GreetingToolSchema = z.object({
     name: z.string().describe('사용자의 이름'),
@@ -247,10 +253,9 @@ const detectLanguage = (code: string): string => {
 }
 
 // Generate image using Hugging Face Inference API
-const generateImage = async (prompt: string): Promise<string> => {
-    const hfToken = process.env.HF_TOKEN
+const generateImage = async (prompt: string, hfToken: string): Promise<string> => {
     if (!hfToken) {
-        throw new Error('HF_TOKEN 환경 변수가 설정되지 않았습니다. Hugging Face API 토큰을 설정해주세요.')
+        throw new Error('HF_TOKEN이 설정되지 않았습니다. Hugging Face API 토큰을 설정해주세요.')
     }
 
     const client = new InferenceClient(hfToken)
@@ -283,328 +288,342 @@ const generateImage = async (prompt: string): Promise<string> => {
     }
 }
 
-// Create server instance
-const server = new Server(
-    {
-        name: 'code-review-mcp-server',
-        version: '1.0.0',
-    },
-    {
-        capabilities: {
-            tools: {},
-            resources: {},
-        },
-    }
-)
 
-// Register tools list handler
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-    return {
-        tools: [
-            {
-                name: 'greeting',
-                description: '사용자의 이름과 언어를 입력받아 해당 언어로 인사하는 도구',
-                inputSchema: {
-                    type: 'object',
-                    properties: {
-                        name: {
-                            type: 'string',
-                            description: '사용자의 이름'
-                        },
-                        language: {
-                            type: 'string',
-                            description: '인사말을 할 언어 (korean, english, japanese, chinese, spanish, french, german, italian, portuguese, russian)',
-                            enum: Object.keys(greetingMessages)
-                        }
-                    },
-                    required: ['name', 'language']
-                }
-            },
-            {
-                name: 'calculator',
-                description: '두 숫자에 대한 사칙연산을 수행하는 계산기 도구',
-                inputSchema: {
-                    type: 'object',
-                    properties: {
-                        num1: {
-                            type: 'number',
-                            description: '첫 번째 숫자'
-                        },
-                        num2: {
-                            type: 'number',
-                            description: '두 번째 숫자'
-                        },
-                        operation: {
-                            type: 'string',
-                            description: '연산자',
-                            enum: ['add', 'subtract', 'multiply', 'divide']
-                        }
-                    },
-                    required: ['num1', 'num2', 'operation']
-                }
-            },
-            {
-                name: 'current_time',
-                description: '현재 시간을 지정된 시간대에서 조회하는 도구. 시간대를 입력하지 않으면 한국 시간대(Asia/Seoul)를 사용합니다.',
-                inputSchema: {
-                    type: 'object',
-                    properties: {
-                        timezone: {
-                            type: 'string',
-                            description: '시간대 (예: Asia/Seoul, America/New_York, Europe/London). 입력하지 않으면 한국 시간대를 사용합니다.'
-                        }
-                    },
-                    required: []
-                }
-            },
-            {
-                name: 'code_review',
-                description: '사용자가 제공한 코드에 대한 상세한 코드 리뷰 프롬프트를 생성하는 도구',
-                inputSchema: {
-                    type: 'object',
-                    properties: {
-                        code: {
-                            type: 'string',
-                            description: '리뷰할 코드'
-                        },
-                        language: {
-                            type: 'string',
-                            description: '코드 언어 (예: javascript, typescript, python, java, cpp, go, rust). 입력하지 않으면 자동으로 감지합니다.'
-                        },
-                        reviewType: {
-                            type: 'string',
-                            description: '리뷰 유형 (comprehensive: 종합적, security: 보안, performance: 성능, readability: 가독성, best_practices: 모범사례)',
-                            enum: ['comprehensive', 'security', 'performance', 'readability', 'best_practices']
-                        }
-                    },
-                    required: ['code']
-                }
-            },
-            {
-                name: 'generate_image',
-                description: '텍스트 프롬프트를 사용하여 이미지를 생성하는 도구',
-                inputSchema: {
-                    type: 'object',
-                    properties: {
-                        prompt: {
-                            type: 'string',
-                            description: '이미지 생성을 위한 프롬프트'
-                        }
-                    },
-                    required: ['prompt']
-                }
-            }
-        ]
-    }
-})
-
-// Register resources list handler
-server.setRequestHandler(ListResourcesRequestSchema, async () => {
-    return {
-        resources: [
-            {
-                uri: 'server://info',
-                name: '서버 정보',
-                description: '현재 MCP 서버의 정보를 반환합니다',
-                mimeType: 'application/json'
-            }
-        ]
-    }
-})
-
-// Register resource read handler
-server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-    if (request.params.uri === 'server://info') {
-        const serverInfo = {
+// Export for Smithery
+export default function createServer({ config }: { config?: any }) {
+    // Extract HF_TOKEN from config or fallback to environment variable
+    const hfToken = config?.HF_TOKEN || process.env.HF_TOKEN
+    
+    // Create server instance inside createServer function
+    const server = new Server(
+        {
             name: 'code-review-mcp-server',
             version: '1.0.0',
-            description: '코드 리뷰, 시간 조회, 계산기, 인사말, 이미지 생성 기능을 제공하는 MCP 서버',
+        },
+        {
             capabilities: {
-                tools: ['greeting', 'calculator', 'current_time', 'code_review', 'generate_image'],
-                resources: ['server://info']
+                tools: {},
+                resources: {},
             },
-            uptime: process.uptime(),
-            nodeVersion: process.version,
-            platform: process.platform,
-            architecture: process.arch,
-            memoryUsage: process.memoryUsage(),
-            timestamp: new Date().toISOString()
         }
-        
+    )
+
+    // Register tools list handler
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
         return {
-            contents: [
+            tools: [
                 {
-                    uri: 'server://info',
-                    mimeType: 'application/json',
-                    text: JSON.stringify(serverInfo, null, 2)
+                    name: 'greeting',
+                    description: '사용자의 이름과 언어를 입력받아 해당 언어로 인사하는 도구',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            name: {
+                                type: 'string',
+                                description: '사용자의 이름'
+                            },
+                            language: {
+                                type: 'string',
+                                description: '인사말을 할 언어 (korean, english, japanese, chinese, spanish, french, german, italian, portuguese, russian)',
+                                enum: Object.keys(greetingMessages)
+                            }
+                        },
+                        required: ['name', 'language']
+                    }
+                },
+                {
+                    name: 'calculator',
+                    description: '두 숫자에 대한 사칙연산을 수행하는 계산기 도구',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            num1: {
+                                type: 'number',
+                                description: '첫 번째 숫자'
+                            },
+                            num2: {
+                                type: 'number',
+                                description: '두 번째 숫자'
+                            },
+                            operation: {
+                                type: 'string',
+                                description: '연산자',
+                                enum: ['add', 'subtract', 'multiply', 'divide']
+                            }
+                        },
+                        required: ['num1', 'num2', 'operation']
+                    }
+                },
+                {
+                    name: 'current_time',
+                    description: '현재 시간을 지정된 시간대에서 조회하는 도구. 시간대를 입력하지 않으면 한국 시간대(Asia/Seoul)를 사용합니다.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            timezone: {
+                                type: 'string',
+                                description: '시간대 (예: Asia/Seoul, America/New_York, Europe/London). 입력하지 않으면 한국 시간대를 사용합니다.'
+                            }
+                        },
+                        required: []
+                    }
+                },
+                {
+                    name: 'code_review',
+                    description: '사용자가 제공한 코드에 대한 상세한 코드 리뷰 프롬프트를 생성하는 도구',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            code: {
+                                type: 'string',
+                                description: '리뷰할 코드'
+                            },
+                            language: {
+                                type: 'string',
+                                description: '코드 언어 (예: javascript, typescript, python, java, cpp, go, rust). 입력하지 않으면 자동으로 감지합니다.'
+                            },
+                            reviewType: {
+                                type: 'string',
+                                description: '리뷰 유형 (comprehensive: 종합적, security: 보안, performance: 성능, readability: 가독성, best_practices: 모범사례)',
+                                enum: ['comprehensive', 'security', 'performance', 'readability', 'best_practices']
+                            }
+                        },
+                        required: ['code']
+                    }
+                },
+                {
+                    name: 'generate_image',
+                    description: '텍스트 프롬프트를 사용하여 이미지를 생성하는 도구',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            prompt: {
+                                type: 'string',
+                                description: '이미지 생성을 위한 프롬프트'
+                            }
+                        },
+                        required: ['prompt']
+                    }
                 }
             ]
         }
-    }
-    
-    throw new Error(`알 수 없는 리소스: ${request.params.uri}`)
-})
+    })
 
-// Register tool call handler
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    if (request.params.name === 'greeting') {
-        try {
-            const { name, language } = GreetingToolSchema.parse(request.params.arguments)
-            
-            const greeting = greetingMessages[language.toLowerCase()] || greetingMessages.english
-            const message = `${greeting}, ${name}!`
+    // Register resources list handler
+    server.setRequestHandler(ListResourcesRequestSchema, async () => {
+        return {
+            resources: [
+                {
+                    uri: 'server://info',
+                    name: '서버 정보',
+                    description: '현재 MCP 서버의 정보를 반환합니다',
+                    mimeType: 'application/json'
+                }
+            ]
+        }
+    })
+
+    // Register resource read handler
+    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+        if (request.params.uri === 'server://info') {
+            const serverInfo = {
+                name: 'code-review-mcp-server',
+                version: '1.0.0',
+                description: '코드 리뷰, 시간 조회, 계산기, 인사말, 이미지 생성 기능을 제공하는 MCP 서버',
+                capabilities: {
+                    tools: ['greeting', 'calculator', 'current_time', 'code_review', 'generate_image'],
+                    resources: ['server://info']
+                },
+                uptime: process.uptime(),
+                nodeVersion: process.version,
+                platform: process.platform,
+                architecture: process.arch,
+                memoryUsage: process.memoryUsage(),
+                timestamp: new Date().toISOString()
+            }
             
             return {
-                content: [
+                contents: [
                     {
-                        type: 'text',
-                        text: message
+                        uri: 'server://info',
+                        mimeType: 'application/json',
+                        text: JSON.stringify(serverInfo, null, 2)
                     }
                 ]
             }
-        } catch (error) {
-            return {
-                content: [
-                    {
-                        type: 'text',
-                        text: `오류가 발생했습니다: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
-                    }
-                ],
-                isError: true
-            }
         }
-    }
-    
-    if (request.params.name === 'calculator') {
-        try {
-            const { num1, num2, operation } = CalculatorToolSchema.parse(request.params.arguments)
-            
-            const result = calculate(num1, num2, operation)
-            const operationSymbols = {
-                add: '+',
-                subtract: '-',
-                multiply: '*',
-                divide: '/'
-            }
-            const symbol = operationSymbols[operation]
-            const message = `${num1} ${symbol} ${num2} = ${result}`
-            
-            return {
-                content: [
-                    {
-                        type: 'text',
-                        text: message
-                    }
-                ]
-            }
-        } catch (error) {
-            return {
-                content: [
-                    {
-                        type: 'text',
-                        text: `계산 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
-                    }
-                ],
-                isError: true
-            }
-        }
-    }
-    
-    if (request.params.name === 'current_time') {
-        try {
-            const { timezone } = TimeToolSchema.parse(request.params.arguments)
-            
-            const currentTime = getCurrentTime(timezone)
-            const message = `현재 시간: ${currentTime}`
-            
-            return {
-                content: [
-                    {
-                        type: 'text',
-                        text: message
-                    }
-                ]
-            }
-        } catch (error) {
-            return {
-                content: [
-                    {
-                        type: 'text',
-                        text: `시간 조회 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
-                    }
-                ],
-                isError: true
-            }
-        }
-    }
-    
-    if (request.params.name === 'code_review') {
-        try {
-            const { code, language, reviewType = 'comprehensive' } = CodeReviewToolSchema.parse(request.params.arguments)
-            
-            const reviewPrompt = generateCodeReviewPrompt(code, language, reviewType)
-            
-            return {
-                content: [
-                    {
-                        type: 'text',
-                        text: reviewPrompt
-                    }
-                ]
-            }
-        } catch (error) {
-            return {
-                content: [
-                    {
-                        type: 'text',
-                        text: `코드 리뷰 프롬프트 생성 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
-                    }
-                ],
-                isError: true
-            }
-        }
-    }
-    
-    if (request.params.name === 'generate_image') {
-        try {
-            const { prompt } = ImageGenerationToolSchema.parse(request.params.arguments)
-            
-            const base64Image = await generateImage(prompt)
-            
-            return {
-                content: [
-                    {
-                        type: 'image',
-                        data: base64Image,
-                        mimeType: 'image/png',
-                        annotations: {
-                            audience: ['user'],
-                            priority: 0.9
+        
+        throw new Error(`알 수 없는 리소스: ${request.params.uri}`)
+    })
+
+    // Register tool call handler
+    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+        if (request.params.name === 'greeting') {
+            try {
+                const { name, language } = GreetingToolSchema.parse(request.params.arguments)
+                
+                const greeting = greetingMessages[language.toLowerCase()] || greetingMessages.english
+                const message = `${greeting}, ${name}!`
+                
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: message
                         }
-                    }
-                ]
-            }
-        } catch (error) {
-            return {
-                content: [
-                    {
-                        type: 'text',
-                        text: `이미지 생성 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
-                    }
-                ],
-                isError: true
+                    ]
+                }
+            } catch (error) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `오류가 발생했습니다: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
+                        }
+                    ],
+                    isError: true
+                }
             }
         }
-    }
-    
-    throw new Error(`알 수 없는 도구: ${request.params.name}`)
-})
+        
+        if (request.params.name === 'calculator') {
+            try {
+                const { num1, num2, operation } = CalculatorToolSchema.parse(request.params.arguments)
+                
+                const result = calculate(num1, num2, operation)
+                const operationSymbols = {
+                    add: '+',
+                    subtract: '-',
+                    multiply: '*',
+                    divide: '/'
+                }
+                const symbol = operationSymbols[operation]
+                const message = `${num1} ${symbol} ${num2} = ${result}`
+                
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: message
+                        }
+                    ]
+                }
+            } catch (error) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `계산 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
+                        }
+                    ],
+                    isError: true
+                }
+            }
+        }
+        
+        if (request.params.name === 'current_time') {
+            try {
+                const { timezone } = TimeToolSchema.parse(request.params.arguments)
+                
+                const currentTime = getCurrentTime(timezone)
+                const message = `현재 시간: ${currentTime}`
+                
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: message
+                        }
+                    ]
+                }
+            } catch (error) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `시간 조회 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
+                        }
+                    ],
+                    isError: true
+                }
+            }
+        }
+        
+        if (request.params.name === 'code_review') {
+            try {
+                const { code, language, reviewType = 'comprehensive' } = CodeReviewToolSchema.parse(request.params.arguments)
+                
+                const reviewPrompt = generateCodeReviewPrompt(code, language, reviewType)
+                
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: reviewPrompt
+                        }
+                    ]
+                }
+            } catch (error) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `코드 리뷰 프롬프트 생성 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
+                        }
+                    ],
+                    isError: true
+                }
+            }
+        }
+        
+        if (request.params.name === 'generate_image') {
+            try {
+                const { prompt } = ImageGenerationToolSchema.parse(request.params.arguments)
+                
+                const base64Image = await generateImage(prompt, hfToken)
+                
+                return {
+                    content: [
+                        {
+                            type: 'image',
+                            data: base64Image,
+                            mimeType: 'image/png',
+                            annotations: {
+                                audience: ['user'],
+                                priority: 0.9
+                            }
+                        }
+                    ]
+                }
+            } catch (error) {
+                return {
+                    content: [
+                        {
+                            type: 'text',
+                            text: `이미지 생성 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`
+                        }
+                    ],
+                    isError: true
+                }
+            }
+        }
+        
+        throw new Error(`알 수 없는 도구: ${request.params.name}`)
+    })
 
-// Start server
+    return server
+}
+
+// Start server (for local development)
 async function main() {
+    const server = createServer({ config: {} })
     const transport = new StdioServerTransport()
     await server.connect(transport)
     console.error('Code Review MCP Server started')
 }
 
-main().catch(console.error)
+// Only run main if this file is executed directly
+if (process.argv[1] && process.argv[1].endsWith('index.js')) {
+    main().catch(console.error)
+}
+
